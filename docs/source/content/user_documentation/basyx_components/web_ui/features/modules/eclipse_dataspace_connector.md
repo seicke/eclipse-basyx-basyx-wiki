@@ -28,7 +28,12 @@ The module is shown in the **Modules** menu only when all of the following apply
 The module uses the EDC proxy that the selected infrastructure names in `catenaX.edc.proxyId`, or the proxy `default` if it names none. The business partners in the **Catalog** tab are the partners configured for that infrastructure. See [Infrastructure configuration](../catena_x_edc_bff.md#infrastructure-configuration).
 
 ```{important}
-Creating, editing and deleting assets, policies and contracts needs **management writes** to be allowed for the EDC proxy in the BFF (`allowManagementWrites`, or `CX_EDC_DEFAULT_ALLOW_MANAGEMENT_WRITES=true` for the `default` proxy). Otherwise the module is read-only: it hides the create menu and the edit and delete actions, and only lists the resources. See [Management writes](../catena_x_edc_bff.md#management-writes).
+Two kinds of writes are off by default and have to be allowed for the EDC proxy in the BFF, see [Writes](../catena_x_edc_bff.md#writes):
+
+- **Management writes** for creating, editing and deleting assets, policies and contracts (`allowManagementWrites`, or `CX_EDC_DEFAULT_ALLOW_MANAGEMENT_WRITES=true` for the `default` proxy). Without them, the module only lists the resources: a lock icon replaces the create menu, and its tooltip names what the BFF needs.
+- **Data push** for [Send Data](#send-data) (`allowDataPush`, or `CX_EDC_DEFAULT_ALLOW_DATA_PUSH=true`). Without it, **Send Data** is disabled, with the reason as tooltip.
+
+With sign-in (`CX_EDC_BFF_AUTH_MODE=jwt`), the user also needs one of the proxy's roles for the write, and, if the proxy sets `readRoles`, one of them to use the module at all.
 ```
 
 ```{note}
@@ -75,12 +80,12 @@ IDs that contain a `/` are refused when a resource is created. The EDC can't add
 | **All** | All assets |
 | **Digital Twin Registry** | Assets with the Catena-X type `cx-taxo:DigitalTwinRegistry` |
 | **Submodel Service** | Assets with the Catena-X type `cx-taxo:SubmodelBundle` |
-| **Push Asset** | Assets that receive data, e.g. an AAS or Submodel sent to them (ID, name or description contains `push`) |
+| **Push Asset** | Assets that receive data, e.g. an AAS or Submodel sent to them (ID, name or description contains the word `push`) |
 | **Digital Product Passport** | Assets whose ID, name or description mentions `DPP` or `Digital Product Passport` |
 | **Asset Administration Shell** | Assets of a single AAS |
-| **Submodel** | Assets of a single Submodel |
+| **Submodel** | Assets of a single Submodel, including all assets with the Catena-X type `cx-taxo:Submodel` |
 
-The first three filters are sent to the EDC as a query; the others are applied in the browser to the ID, display name and description of the assets.
+The Digital Twin Registry and Submodel Service filters are sent to the EDC as a query; the others are applied in the browser to the ID, display name and description of the assets, page by page while scrolling.
 
 ![Eclipse Dataspace Connector - Create Menu](../images/modules/edc/edc_assets_create_menu.png)
 
@@ -115,13 +120,18 @@ If the Submodels of the AAS can't be loaded, only the asset of the AAS can be cr
 
 #### Deleting an Asset
 
-Contracts that reference an asset are listed in the delete dialog and are **deleted together with the asset**, before it. If these contracts can't be determined, the dialog says so; the asset can still be deleted, but the contracts are kept and then reference a missing asset.
+The delete dialog lists the contracts that reference the asset. The module deletes the **asset first** and these contracts only after that succeeded:
+
+- A contract that selects only this asset is deleted.
+- A contract that offers this asset among others keeps offering the others: only this asset is removed from it. The dialog lists the assets it keeps offering.
+
+The EDC refuses to delete an asset that already has a contract agreement, i.e. that a partner has negotiated; the contracts are then kept as well. If a contract can't be deleted after the asset, the dialog warns about it: it then names a missing asset, which no catalog offers. If the contracts can't be determined, the dialog says so; the asset can still be deleted, but the contracts are kept.
 
 #### Secrets in Assets
 
 The module never shows the secrets of an asset. The BFF replaces them with `<redacted>`, e.g. `authCode`, `oauth2:clientSecret`, the values of `header:*` properties and secret-like private properties such as `apiKey`, `password` or `token`. Names of vault secrets (e.g. `oauth2:clientSecretKey`) and URLs stay visible.
 
-When you edit an asset and leave `<redacted>` in place, the BFF keeps the stored secret, as long as the rest of the data address is unchanged. If you change the `baseUrl` or any other property of the data address, enter the secret again. See [Secrets in assets](../catena_x_edc_bff.md#secrets-in-assets).
+When you edit an asset and leave `<redacted>` in place, the BFF keeps the stored secret, as long as the rest of the data address and the `@context` of the asset are unchanged. If you change the `baseUrl` or any other property of the data address, enter the secret again. See [Secrets in assets](../catena_x_edc_bff.md#secrets-in-assets).
 
 ### Policies
 
@@ -142,7 +152,7 @@ The create menu offers:
 | Access Policy | Basic policy allowing usage with unrestricted access |
 | Usage Policy | Policy with permissions, prohibitions and obligations |
 | Usage Policy for PCF Use Case (Catena-X) | Usage policy for the Catena-X PCF use case |
-| Usage Policy for PCF DPP/DBP Use Case (Catena-X) | Usage policy for the Catena-X DPP/DBP use case |
+| Usage Policy for DPP/DBP Use Case (Catena-X) | Usage policy for the Catena-X DPP/DBP use case |
 | Usage Policy for Digital Twin Registry (Catena-X) | Usage policy for a Digital Twin Registry asset |
 | Usage Policy for Submodel Service (Catena-X) | Usage policy for a Submodel Service asset |
 | Access BPN Policy | Access policy restricted to one Business Partner Number (BPN) |
@@ -182,9 +192,9 @@ Depending on the kind of dataset, the module offers an action below it.
 
 ![Eclipse Dataspace Connector - Fetch Data](../images/modules/edc/edc_catalog_fetch_data.png)
 
-For a dataset that provides data, **Fetch Data** negotiates a contract for the asset, waits for the Endpoint Data Reference (EDR) and fetches the data from the data plane of the partner. The fetched data is shown below the dataset. If it is an AAS or a Submodel, the title says so.
+For a dataset that provides data, **Fetch Data** gets the data from the data plane of the partner. It reuses an Endpoint Data Reference (EDR) your EDC already holds for the asset; only without one, it negotiates a contract for the asset and waits for the EDR. Each negotiation adds a contract agreement on both connectors. The fetched data is shown below the dataset. If it is an AAS or a Submodel, the title says so.
 
-For a fetched **Submodel**, **Import Submodel** posts it to the Submodel Repository or AAS Environment of an infrastructure of your choice. Only infrastructures with one of these endpoints are offered.
+For a fetched **Submodel**, **Import Submodel** posts it to the Submodel Repository or AAS Environment of an infrastructure of your choice. Only infrastructures with one of these endpoints are offered. If the import fails, e.g. because the Submodel already exists there, the dialog says why.
 
 Digital Twin Registries and Submodel Services give access to many AAS or Submodels and are queried through their own API, so they have no **Fetch Data** action. Use the [CatenaXplorer](catenaxplorer.md) to browse the Digital Twin Registry of a partner.
 
@@ -192,26 +202,31 @@ Digital Twin Registries and Submodel Services give access to many AAS or Submode
 
 ![Eclipse Dataspace Connector - Send Data](../images/modules/edc/edc_catalog_send_data.png)
 
-For a **push asset** (a dataset whose ID, name or description contains `push`), **Send Data** opens a dialog for sending an AAS or Submodel to the partner:
+For a **push asset** (a dataset whose ID, name or description contains the word `push`), **Send Data** opens a dialog for sending an AAS or Submodel to the partner. It needs data push to be allowed for you; otherwise the button is disabled and its tooltip says why.
 
 1. Select an **infrastructure** and an **AAS**. All its Submodels are selected; deselect the ones you don't want to send.
 2. Check the preview of the **AAS Environment** to send. If a single Submodel is selected, it is shown on its own as well.
 3. Select **Send AAS** to send the AAS Environment with the selected Submodels, or **Send Submodel** to send the single selected Submodel.
 
-The module negotiates a contract for the push asset and posts the data to the data plane of the partner. Runtime fields of the Web UI, such as endpoints, are removed before sending. The data may be at most **16 MB**.
+The module posts the data to the data plane of the partner, reusing an EDR your EDC already holds for the push asset or negotiating a contract for it. Runtime fields of the Web UI, such as endpoints, and empty lists are removed before sending. The data may be at most **16 MB**.
+
+If sending gets no answer in time, the dialog says so: the data may still have reached the partner, so check with them before sending it again.
 
 ---
 
 ## Error Messages
 
-Failed requests are shown in a message with the error of the BFF or the EDC, e.g. the validation messages of the EDC Management API. The most common errors:
+Failed requests are shown in a message with the error of the BFF or the EDC, e.g. the validation messages of the EDC Management API. When the BFF refuses a request for missing rights, the message names the reason, e.g. the role you need. The most common errors:
 
 | Error | Cause | Solution |
 | --- | --- | --- |
-| `403 EDC_MANAGEMENT_WRITES_DISABLED` | Management writes are not allowed for the EDC proxy | Allow them in the BFF, see [Management writes](../catena_x_edc_bff.md#management-writes) |
+| `403 EDC_MANAGEMENT_WRITES_DISABLED`, `403 EDC_DATA_PUSH_DISABLED` | Management writes or data push are not allowed for the EDC proxy | Allow them in the BFF, see [Writes](../catena_x_edc_bff.md#writes) |
+| `403 EDC_MANAGEMENT_WRITE_ROLE_MISSING`, `403 EDC_DATA_PUSH_ROLE_MISSING`, `403 EDC_PROXY_READ_ROLE_MISSING` | You lack a role the EDC proxy requires | Ask your administrator for the role named in the message |
 | `400 EDC_ID_NOT_ADDRESSABLE` | The ID contains a `/` | Use an ID without `/` |
 | `400 EDC_REDACTED_SECRET` | `<redacted>` was left in a new asset or in a changed data address | Enter the secret again |
-| `403 DATA_PLANE_ADDRESS_NOT_ALLOWED` | The data plane of the partner is not in the allowlist of the BFF | Add the origin named in the error to `CX_EDC_ALLOWED_DATA_PLANE_ADDRESSES` |
+| `400 EDC_COUNTER_PARTY_ADDRESS_NOT_ALLOWED` | The DSP address of the partner is not in the allowlist of the BFF | Add its prefix to `CX_EDC_ALLOWED_COUNTER_PARTY_ADDRESSES` |
+| `502 DATA_PLANE_ADDRESS_NOT_ALLOWED` | The data plane of the partner is not in the allowlist of the BFF | Add the origin named in the error to `CX_EDC_ALLOWED_DATA_PLANE_ADDRESSES` |
+| `502 EDC_MANAGEMENT_API_UNAUTHORIZED` | Your EDC refuses the BFF, e.g. for a wrong API key | Check the API key of the EDC proxy in the BFF |
 | `502 DATA_PLANE_REDIRECT_REFUSED` | The data plane of the partner answered with a redirect | Ask the partner for the final data plane address |
 
 All error codes are listed in [Error codes](../catena_x_edc_bff.md#error-codes).

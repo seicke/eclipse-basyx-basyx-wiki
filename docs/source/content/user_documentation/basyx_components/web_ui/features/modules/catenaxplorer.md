@@ -19,7 +19,7 @@ It works in one of two access modes, set by the selected infrastructure:
 
 - The selected infrastructure uses the **`catena-x`** infrastructure template.
 - **direct**: the infrastructure has a **Digital Twin Registry** endpoint. To open Submodels, their endpoints must be reachable from the browser and belong to an origin the Web UI trusts for the infrastructure (an endpoint of the infrastructure or one of its `trustedOrigins`), and on desktop the standalone Submodel viewer and editor must be enabled (`SM_VIEWER_EDITOR`).
-- **edc**: the infrastructure has `catenaX.accessMode: edc`, and the [Catena-X EDC BFF](../catena_x_edc_bff.md) is running. The BFF needs the DSP endpoints of the partners in `CX_EDC_ALLOWED_COUNTER_PARTY_ADDRESSES` and their data planes in `CX_EDC_ALLOWED_DATA_PLANE_ADDRESSES`. Partners must support DSP 2025-1 (Tractus-X EDC 0.11 or later).
+- **edc**: the infrastructure has `catenaX.accessMode: edc`, and the [Catena-X EDC BFF](../catena_x_edc_bff.md) is running. The BFF needs the DSP endpoints of the partners in `CX_EDC_ALLOWED_COUNTER_PARTY_ADDRESSES` and their data planes in `CX_EDC_ALLOWED_DATA_PLANE_ADDRESSES`. Partners must support DSP 2025-1 (Tractus-X EDC 0.11 or later). With sign-in (`CX_EDC_BFF_AUTH_MODE=jwt`), the user needs one of the `readRoles` of the EDC proxy, if it sets any.
 
 The CatenaXplorer is available on desktop and mobile devices. On a phone it shows the list and the details on two tabs, **Browse** and **Details**.
 
@@ -140,9 +140,11 @@ Changes use the AAS Registry API of the DTR (`POST`, `PUT` and `DELETE` on `/she
 | *The selected Catena-X infrastructure has no Digital Twin Registry URL.* | Add the Digital Twin Registry endpoint to the infrastructure, or use the `edc` access mode. |
 | *Enter an EDC counterparty ID and DSP address.* | Select a partner or enter both values under **Use another partner…**. |
 | *Load descriptors for the selected business partner before searching.* | Select **Load all descriptors** first. |
-| The DSP address of the partner is not allowed | Add its prefix to `CX_EDC_ALLOWED_COUNTER_PARTY_ADDRESSES` of the BFF. |
-| `403 DATA_PLANE_ADDRESS_NOT_ALLOWED` | Add the data plane origin named in the error to `CX_EDC_ALLOWED_DATA_PLANE_ADDRESSES` of the BFF. |
-| Loading fails with `400` for a partner | The partner probably doesn't support DSP 2025-1. |
+| `400 EDC_COUNTER_PARTY_ADDRESS_NOT_ALLOWED` | Add the prefix of the partner's DSP address to `CX_EDC_ALLOWED_COUNTER_PARTY_ADDRESSES` of the BFF. |
+| `502 DATA_PLANE_ADDRESS_NOT_ALLOWED` | Add the data plane origin named in the error to `CX_EDC_ALLOWED_DATA_PLANE_ADDRESSES` of the BFF. |
+| `403 EDC_PROXY_READ_ROLE_MISSING` | You lack the read role of the EDC proxy; ask your administrator for the role named in the message. |
+| `502 EDC_MANAGEMENT_API_UNAUTHORIZED` | Your EDC refuses the BFF, e.g. for a wrong API key: check the EDC proxy in the BFF. |
+| Loading fails with another `400` for a partner | The partner probably doesn't support DSP 2025-1. |
 | EDR polling timeout | The negotiation didn't finish in time. Check whether your EDC fulfills the policy of the partner's DTR asset; raise `CX_EDC_EDR_POLLING_ATTEMPTS` if negotiations are slow. |
 | *This submodel descriptor has no complete DSP endpoint information.* | The partner has to add `subprotocol: DSP` and a `subprotocolBody` with `id` and `dspEndpoint` to the endpoint. |
 | *The endpoint resolved to Submodel "…", but the descriptor identifies "…".* | The `href` of the Submodel descriptor points to another Submodel; correct the descriptor. |
