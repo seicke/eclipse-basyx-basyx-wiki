@@ -85,14 +85,14 @@ IDs that contain a `/` are refused when a resource is created. The EDC can't add
 | **Asset Administration Shell** | Assets of a single AAS |
 | **Submodel** | Assets of a single Submodel, including all assets with the Catena-X type `cx-taxo:Submodel` |
 
-The Digital Twin Registry and Submodel Service filters are sent to the EDC as a query; the others are applied in the browser to the ID, display name and description of the assets, page by page while scrolling.
+The Digital Twin Registry and Submodel Service filters are sent to the EDC as a query; the others are applied in the browser to the ID, display name and description of the assets, page by page while scrolling. For these, the module requests up to 10 pages of 500 entries at a time. After 3 such batches in a row without a match, up to 15,000 entries, the list stops loading by itself and offers **Load more**. In the **Catalog** tab, this keeps a filter without matches from making the partner evaluate its policies for its whole catalog.
 
 ![Eclipse Dataspace Connector - Create Menu](../images/modules/edc/edc_assets_create_menu.png)
 
 The create menu offers three ways to create an asset:
 
 - **Create Asset**: fills in the default asset template. Enter at least the **Asset ID** and the **Asset Endpoint** (the `baseUrl` of the data address).
-- **Create Asset from Template**: choose a template first: **Default Asset**, **Digital Twin Registry** or **Submodel Service**. The Digital Twin Registry and Submodel Service templates set the matching Catena-X asset type.
+- **Create Asset from Template**: choose a template first: **Default Asset**, **Digital Twin Registry**, **Submodel Service** or **Push Asset**. The Digital Twin Registry and Submodel Service templates set the matching Catena-X asset type. The **Push Asset** template creates an asset that receives the data partners send with [Send Data](#send-data): its endpoint gets a `POST` with the body of the partner's request, but neither its method, path nor query parameters (`method` is `POST`; `proxyBody` is `true`; `proxyMethod`, `proxyPath` and `proxyQueryParams` are `false`), so a partner can't read or delete anything else on the endpoint's server.
 - **Create Asset from AAS Infrastructure**: creates the assets of an AAS and its Submodels in one step, see below.
 
 The form shows a preview of the resulting asset. If the data source requires OAuth2, open the settings next to the **Asset ID** field and enter the **client ID**, the **name of the client secret in the EDC vault**, the **token endpoint** and the **scope**. The asset then refers to the secret by its name; the secret itself stays in the vault of the EDC.
@@ -184,7 +184,7 @@ The **Catalog** tab shows what a business partner offers you.
 
 1. **Select Business Partner**: choose one of the partners configured for the selected infrastructure; the default partner is preselected. The module requests the catalog of the partner through your EDC.
 2. Optionally narrow the datasets down with **Filter by Asset Type** (the same filters as in the **Assets** tab).
-3. Select a **Catalog Dataset** to see its JSON, including the offered policy.
+3. Select a **Catalog Dataset** to see its JSON, including the offered policy. The list names a dataset by its display name, else its name, else its description, as the **Assets** tab does; a dataset without any of them is listed by its ID.
 
 Depending on the kind of dataset, the module offers an action below it.
 
@@ -205,10 +205,10 @@ Digital Twin Registries and Submodel Services give access to many AAS or Submode
 For a **push asset** (a dataset whose ID, name or description contains the word `push`), **Send Data** opens a dialog for sending an AAS or Submodel to the partner. It needs data push to be allowed for you; otherwise the button is disabled and its tooltip says why.
 
 1. Select an **infrastructure** and an **AAS**. All its Submodels are selected; deselect the ones you don't want to send.
-2. Check the preview of the **AAS Environment** to send. If a single Submodel is selected, it is shown on its own as well.
+2. Check the preview of the **AAS Environment** to send. If a single Submodel is selected, it is shown on its own as well. If the AAS Environment doesn't conform to the AAS metamodel, e.g. because of an invalid `idShort`, a warning below the preview names the first issues. You can still send it, but the partner may refuse it.
 3. Select **Send AAS** to send the AAS Environment with the selected Submodels, or **Send Submodel** to send the single selected Submodel.
 
-The module posts the data to the data plane of the partner, reusing an EDR your EDC already holds for the push asset or negotiating a contract for it. Runtime fields of the Web UI, such as endpoints, and empty lists are removed before sending. The data may be at most **16 MB**.
+The module posts the data to the data plane of the partner, reusing an EDR your EDC already holds for the push asset or negotiating a contract for it. Runtime fields of the Web UI, such as endpoints, and empty lists, which the AAS metamodel doesn't allow, e.g. `submodelElements: []`, are removed before sending. The data may be at most **16 MB**.
 
 If sending gets no answer in time, the dialog says so: the data may still have reached the partner, so check with them before sending it again.
 

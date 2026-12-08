@@ -177,7 +177,7 @@ Empty variables are ignored, e.g. those set by `${VAR:-}` in Docker Compose. The
 
 ### Multiple EDC Proxies
 
-The `CX_EDC_DEFAULT_*` variables configure the proxy `default`. For several EDCs, e.g. one per tenant, configure the proxies with `CX_EDC_PROXY_CONFIG_JSON` or `CX_EDC_PROXY_CONFIG_FILE`. Each entry takes the JSON fields of the tables above, and an infrastructure selects one with `catenaX.edc.proxyId`.
+The `CX_EDC_DEFAULT_*` variables configure the proxy `default`. For several EDCs, e.g. one per tenant, configure the proxies with `CX_EDC_PROXY_CONFIG_JSON` or `CX_EDC_PROXY_CONFIG_FILE`. Each entry takes the JSON fields of the tables above, and an infrastructure selects one with `catenaX.edc.proxyId`. The BFF doesn't start with a field it doesn't know, e.g. `readrole`, or a value of the wrong type: roles and addresses take a string or a list of strings, flags `true` or `false`, timeouts and polling values an integer. A typo must not leave a proxy open to every user.
 
 - The allowlists of a proxy are **added** to the global allowlists `CX_EDC_ALLOWED_COUNTER_PARTY_ADDRESSES` and `CX_EDC_ALLOWED_DATA_PLANE_ADDRESSES`.
 - The `CX_EDC_DEFAULT_*` variables that are set override only the matching fields of the `default` entry. Without a `default` entry, they create one only together with `CX_EDC_DEFAULT_MANAGEMENT_URL` or `CX_EDC_DEFAULT_API_KEY`.
@@ -268,7 +268,8 @@ flowchart TD
   token -- yes --> required{"One of CX_EDC_BFF_REQUIRED_ROLES?<br/>(when set)"}
   required -- no --> e403required["403 JWT_ROLE_MISSING"]
   required -- yes --> proxy{"Proxy {proxyId} configured?"}
-  proxy -- no --> e404["404"]
+  proxy -- "no, auth mode none" --> e404["404"]
+  proxy -- "no, jwt" --> e403readRole
   proxy -- yes --> readRole{"jwt: one of the proxy's readRoles?<br/>(when set)"}
   readRole -- no --> e403readRole["403 EDC_PROXY_READ_ROLE_MISSING"]
   readRole -- "yes, or auth mode none" --> kind{"What does the request do?"}
@@ -299,7 +300,7 @@ The BFF only contacts partner endpoints that start with an allowed prefix:
 
 Both refusals concern the server configuration, not the rights of the user, so they are no `403`s: the Web UI shows the message naming the variable to set instead of "Access denied".
 
-Every data plane call uses `requestTimeoutMs` and doesn't follow redirects (`502 DATA_PLANE_REDIRECT_REFUSED`). Responses of the EDC and of data planes are read up to 16 MiB, and a data plane response has to be UTF-8 text, e.g. JSON.
+Every data plane call uses `requestTimeoutMs` and doesn't follow redirects (`502 DATA_PLANE_REDIRECT_REFUSED`). Responses of the EDC and of data planes are read up to 16 MiB, and a data plane response has to be text, e.g. JSON: in the charset of its `Content-Type`, and UTF-8 without one.
 
 Only `https:` addresses are allowed. `CX_EDC_ALLOW_INSECURE_COUNTER_PARTY_ADDRESSES=true` additionally allows `http:`, for DSP and data plane addresses; other schemes are always refused. The wildcard `*` and `http:` are meant for local testing, not for shared or production environments.
 
@@ -346,7 +347,7 @@ The BFF builds the query of an asset, policy or contract query and of a catalog 
 
 `data/fetch`, `data/push` and the DTR and Submodel requests of the CatenaXplorer need a contract with the partner and an EDR:
 
-- `data/fetch` and `data/push` first look for an EDR your EDC already holds for the asset and partner, newest first, and negotiate only if none of them can be refreshed anymore, e.g. after the partner terminated the transfer process. Every negotiation adds a contract agreement on both connectors, and the partner can't delete an asset that has one. The EDR names the partner by its BPN only: if one partner runs several connectors offering the same asset ID, an EDR of another of its connectors may be reused.
+- `data/fetch` and `data/push` first look for an EDR your EDC already holds for the asset and partner, newest first, and negotiate only if none of them can be refreshed anymore, e.g. after the partner terminated the transfer process. Every negotiation adds a contract agreement on both connectors, and the partner can't delete an asset that has one. The EDR names the partner by its BPN only: if one partner runs several connectors offering the same asset ID, an EDR of another of its connectors may be reused. EDRs that name another asset or partner, or none, are skipped. If your EDC refuses the lookup, e.g. as it doesn't know the filter or the sort, the BFF negotiates and logs `EDR lookup of EDC proxy "<id>" failed (…), negotiating the asset instead`: then every transfer adds a contract agreement.
 - The BFF answers only once the contract negotiation, the EDR polling and the data plane request are done. With the defaults, the EDR polling alone can take about a minute, so the bundled nginx waits up to 300 seconds (`proxy_read_timeout 300s`) and accepts request bodies of 16 MB (`client_max_body_size 16m`). If you raise the polling or request timeouts, or run the BFF behind another proxy or ingress, set its read timeout above the longest transfer as well.
 - When the client closes the connection before the answer, e.g. because a proxy timed out, the BFF stops the transfer: it polls no more and sends nothing more to the EDC or the data plane. A push that was already posted to the data plane may still reach the partner.
 
@@ -421,7 +422,7 @@ All routes are below `/api/catena-x/edc/<proxyId>/`. Request and response bodies
 }
 ```
 
-An unknown proxy ID returns `404` with `"configured": false`.
+An unknown proxy ID returns `404` with `"configured": false` in auth mode `none`. With `jwt` it returns the same `403 EDC_PROXY_READ_ROLE_MISSING` as a proxy the user may not read, so users can't find out which proxy IDs exist.
 
 ### Error Codes
 
@@ -441,16 +442,16 @@ Errors are JSON with `status`, `error`, `code` and, where helpful, `details` tel
 | 401 | `JWT_EXPIRED`, `JWT_NOT_ACTIVE_YET`, `INVALID_JWT_FORMAT`, `UNSUPPORTED_JWT_HEADER`, `JWT_SIGNING_KEY_NOT_FOUND`, `INVALID_JWT_SIGNATURE` | The token is not accepted |
 | 403 | `JWT_ISSUER_MISMATCH`, `JWT_AUDIENCE_MISMATCH` | `iss` or `aud` of the token differ from `CX_EDC_BFF_AUTH_ISSUER` or `CX_EDC_BFF_AUTH_AUDIENCE` |
 | 403 | `JWT_ROLE_MISSING` | The token has none of `CX_EDC_BFF_REQUIRED_ROLES` as a realm role or a role of `CX_EDC_BFF_AUTH_CLIENT_ID`; roles of other clients and scopes don't count |
-| 403 | `EDC_PROXY_READ_ROLE_MISSING` | The proxy has `readRoles`, and the user has none of them |
+| 403 | `EDC_PROXY_READ_ROLE_MISSING` | The proxy has `readRoles`, and the user has none of them. With `jwt`, also a proxy that doesn't exist |
 | 403 | `EDC_MANAGEMENT_WRITES_DISABLED`, `EDC_DATA_PUSH_DISABLED` | The write is not allowed for the proxy |
 | 403 | `EDC_MANAGEMENT_WRITE_ROLE_MISSING`, `EDC_DATA_PUSH_ROLE_MISSING` | The write is allowed, but the user has none of the proxy's roles for it |
-| 404 | - | No proxy with this ID |
+| 404 | - | Auth mode `none`: no proxy with this ID |
 | 500 | - | The BFF can't load or parse the JWKS (`Could not fetch JWKS: …`, `Could not parse JWKS`) |
 | 502 | `EDC_MANAGEMENT_API_UNAUTHORIZED` | The EDC answered the Management API request with 401 or 403, e.g. for a wrong API key |
 | 502 | `DATA_PLANE_ADDRESS_NOT_ALLOWED` | The data plane is not in `CX_EDC_ALLOWED_DATA_PLANE_ADDRESSES` |
 | 502 | `DATA_PLANE_REDIRECT_REFUSED` | The data plane answered with a redirect |
 | 502 | `EDC_RESPONSE_TOO_LARGE`, `DATA_PLANE_RESPONSE_TOO_LARGE` | The response of the EDC or the data plane is larger than 16 MiB |
-| 502 | `DATA_PLANE_RESPONSE_NOT_TEXT` | The data plane answered with binary data |
+| 502 | `DATA_PLANE_RESPONSE_NOT_TEXT` | The data plane answered with binary data, or with text in a charset the BFF can't decode |
 | 503 | - | The proxy has no Management API URL or API key (`EDC proxy is not fully configured`) |
 | 504 | `EDC_REQUEST_TIMEOUT` | The EDC or data plane didn't answer within `CX_EDC_REQUEST_TIMEOUT_MS` |
 | 504 | - | The contract negotiation didn't produce an EDR in time (`EDC EDR was not available before polling timed out`) |
@@ -467,6 +468,7 @@ When upgrading a BFF that serves the CatenaXplorer from a Web UI version without
 4. **Check the `default` entry of `CX_EDC_PROXY_CONFIG_*`**, if you combine it with `CX_EDC_DEFAULT_*` variables. The variables that are set now override only their own fields of the entry, and blank ones are ignored. Before, setting `CX_EDC_DEFAULT_MANAGEMENT_URL` or `CX_EDC_DEFAULT_API_KEY` cleared the entry's other fields.
 5. **Check your reverse proxy**, if the BFF runs behind one other than the bundled nginx: allow request bodies of 16 MB and a read timeout above the longest data transfer, see [Data transfers](#data-transfers).
 6. **Check where your users get `CX_EDC_BFF_REQUIRED_ROLES` from**, with `jwt`. Only the `roles` and `realm_access.roles` claims and the roles of `CX_EDC_BFF_AUTH_CLIENT_ID` (by default `CX_EDC_BFF_AUTH_AUDIENCE`) count now. Before, the roles of every client and the `scope` of the token counted as well. A user who had a required role only as a scope or as a role of another client gets `403 JWT_ROLE_MISSING` after the upgrade: assign it as a realm role or as a role of that client, or set `CX_EDC_BFF_AUTH_CLIENT_ID` to the client that holds it.
+7. **Check the fields of `CX_EDC_PROXY_CONFIG_*`.** The BFF now refuses to start with a field it doesn't know, e.g. a comment field or a typo, or a value of the wrong type, e.g. a number as role or `yes` as flag. Before, it ignored them. The error names the proxy and the field, see [The BFF doesn't start](#the-bff-doesnt-start).
 
 The BFF also refuses more than before. Callers other than the Web UI may notice:
 
@@ -476,7 +478,8 @@ The BFF also refuses more than before. Callers other than the Web UI may notice:
 | A DSP address off the allowlist is a configuration error, no longer a `403`. | `400 EDC_COUNTER_PARTY_ADDRESS_NOT_ALLOWED` |
 | A data plane that redirects is not followed. | `502 DATA_PLANE_REDIRECT_REFUSED` |
 | Responses of the EDC and of a data plane are read up to 16 MiB. | `502 EDC_RESPONSE_TOO_LARGE`, `502 DATA_PLANE_RESPONSE_TOO_LARGE` |
-| A data plane response has to be UTF-8 text, e.g. JSON. | `502 DATA_PLANE_RESPONSE_NOT_TEXT` |
+| A data plane response has to be text, e.g. JSON: in the charset of its `Content-Type`, and UTF-8 without one. | `502 DATA_PLANE_RESPONSE_NOT_TEXT` |
+| With `jwt`, a proxy ID the BFF doesn't know gets the same answer as a proxy the user may not read, no longer `404`. | `403 EDC_PROXY_READ_ROLE_MISSING` |
 | A 401 or 403 of the EDC Management API, e.g. for a wrong API key, is no longer passed on, as the Web UI would ask the user to sign in again. | `502 EDC_MANAGEMENT_API_UNAUTHORIZED` |
 
 The module's writes and data pushes are off by default and need no change when upgrading. To use them, see [Writes](#writes).
@@ -494,19 +497,22 @@ The BFF prints the reason and exits. In the Web UI container, `docker compose lo
 | `CX_EDC_BFF_AUTH_JWKS_URL is required when CX_EDC_BFF_AUTH_MODE=jwt` | Set the JWKS URL, or `CX_EDC_BFF_AUTH_MODE=none` for local development. The auth mode defaults to `jwt`. |
 | `CX_EDC_BFF_AUTH_MODE must be "jwt" or "none"` | Fix the value. |
 | `EDC proxy "<id>" sets allowManagementWrites without managementWriteRoles, …` (or `allowDataPush` without `dataPushRoles`) | Set the roles of the proxy, or set the flag to `false`, see [Writes](#writes). |
+| `EDC proxy "<id>" has the unknown key "<key>". Known keys: …` | Fix the spelling of the field in `CX_EDC_PROXY_CONFIG_*`, or remove it, e.g. a comment field. |
+| `EDC proxy "<id>" sets <key> to <value>, but it must be …` | Fix the value in `CX_EDC_PROXY_CONFIG_*`, or the matching `CX_EDC_DEFAULT_*` variable for the default proxy. |
 | Port `3001` is already in use | Stop the other process or set another `CX_EDC_BFF_PORT`. |
 
 The BFF starts, but warns about a configuration that can't work:
 
 | Warning | Solution |
 | --- | --- |
-| `EDC proxy "<id>" has no data plane allowlist, …` | Set `CX_EDC_ALLOWED_DATA_PLANE_ADDRESSES` or `allowedDataPlaneAddresses` of the proxy. |
+| `EDC proxy "<id>" has no data plane allowlist, …` | Set `CX_EDC_ALLOWED_DATA_PLANE_ADDRESSES` or `allowedDataPlaneAddresses` of the proxy. Without it, every DTR, Submodel and data transfer request of the proxy fails with `502 DATA_PLANE_ADDRESS_NOT_ALLOWED`. |
+| `EDC proxy "<id>" sets allowManagementWrites with CX_EDC_BFF_AUTH_MODE=none, …` (or `allowDataPush`) | Every client that reaches the BFF may write through the proxy. Use `CX_EDC_BFF_AUTH_MODE=jwt` with roles, see [Writes](#writes), or set the flag to `false`. Expected in local development. |
 
 ### Requests Fail
 
 | Problem | Solution |
 | --- | --- |
-| `404` from `/api/catena-x/edc/...` for every request | The BFF doesn't know the proxy ID: check `catenaX.edc.proxyId` and the configured proxies. If nginx itself answers, check `CX_EDC_BFF_ENABLED` or `CX_EDC_BFF_UPSTREAM_URL`. |
+| `404` from `/api/catena-x/edc/...` for every request | Auth mode `none`: the BFF doesn't know the proxy ID. Check `catenaX.edc.proxyId` and the configured proxies; with `jwt`, an unknown proxy ID gets `403 EDC_PROXY_READ_ROLE_MISSING` instead. If nginx itself answers, check `CX_EDC_BFF_ENABLED` or `CX_EDC_BFF_UPSTREAM_URL`. |
 | `401` from `/api/catena-x/edc/...` | Only in `jwt` mode: the token is missing, expired or not accepted. Check the `oauth2` security of the infrastructure and `CX_EDC_BFF_AUTH_*`. |
 | `403` with a `*_ROLE_MISSING` code | Assign the role named in the error to the user, as a realm role or a role of `CX_EDC_BFF_AUTH_CLIENT_ID`, see [Authentication](#authentication). |
 | `502 EDC_MANAGEMENT_API_UNAUTHORIZED` | The EDC refuses the BFF: check the API key of the proxy and its header (`CX_EDC_DEFAULT_API_KEY`, `CX_EDC_DEFAULT_API_KEY_HEADER`). |
