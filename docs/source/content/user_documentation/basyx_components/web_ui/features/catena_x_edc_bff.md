@@ -132,7 +132,8 @@ Variables named `CX_EDC_DEFAULT_*` configure the proxy `default`; the others app
 | `CX_EDC_BFF_AUTH_JWKS_URL` | JWKS URL of the identity provider; required for `jwt`. Tokens must be signed with RS256 | - |
 | `CX_EDC_BFF_AUTH_ISSUER` | When set, the `iss` claim of the token must match it | - |
 | `CX_EDC_BFF_AUTH_AUDIENCE` | When set, the `aud` claim of the token must contain it | - |
-| `CX_EDC_BFF_REQUIRED_ROLES` | Comma-separated roles or scopes: every request, to every proxy, needs one of them. When unset, every valid token is accepted | - |
+| `CX_EDC_BFF_AUTH_CLIENT_ID` | The client whose roles in `resource_access` count as roles of the user, see [Authentication](#authentication). When neither it nor `CX_EDC_BFF_AUTH_AUDIENCE` is set, only the `roles` and `realm_access.roles` claims count | `CX_EDC_BFF_AUTH_AUDIENCE` |
+| `CX_EDC_BFF_REQUIRED_ROLES` | Comma-separated roles: every request, to every proxy, needs one of them. When unset, every valid token is accepted | - |
 | `CX_EDC_PROXY_CONFIG_JSON`, `CX_EDC_PROXY_CONFIG_FILE` | Several EDC proxies as JSON or as path to a JSON file, see [Multiple EDC proxies](#multiple-edc-proxies) | - |
 | `NODE_USE_ENV_PROXY` | `1` routes outgoing requests through `HTTP_PROXY`/`HTTPS_PROXY` (respecting `NO_PROXY`) | disabled |
 
@@ -151,11 +152,11 @@ Variables named `CX_EDC_DEFAULT_*` configure the proxy `default`; the others app
 
 | Variable | JSON field | Description | Default |
 | --- | --- | --- | --- |
-| `CX_EDC_DEFAULT_READ_ROLES` | `readRoles` | Roles or scopes (comma-separated, a list in JSON), one of which a user needs for any request to the proxy. When unset, every user who passes the token checks may use the proxy. Ignored with `none` | - |
+| `CX_EDC_DEFAULT_READ_ROLES` | `readRoles` | Roles (comma-separated, a list in JSON), one of which a user needs for any request to the proxy. When unset, every user who passes the token checks may use the proxy. Ignored with `none` | - |
 | `CX_EDC_DEFAULT_ALLOW_MANAGEMENT_WRITES` | `allowManagementWrites` | Allows creating, updating and deleting assets, policies and contracts, see [Writes](#writes) | `false` |
-| `CX_EDC_DEFAULT_MANAGEMENT_WRITE_ROLES` | `managementWriteRoles` | Roles or scopes, one of which a user needs for management writes. Required with `jwt` when management writes are allowed, ignored with `none` | - |
+| `CX_EDC_DEFAULT_MANAGEMENT_WRITE_ROLES` | `managementWriteRoles` | Roles, one of which a user needs for management writes. Required with `jwt` when management writes are allowed, ignored with `none` | - |
 | `CX_EDC_DEFAULT_ALLOW_DATA_PUSH` | `allowDataPush` | Allows sending data to the push assets of partners, see [Writes](#writes) | `false` |
-| `CX_EDC_DEFAULT_DATA_PUSH_ROLES` | `dataPushRoles` | Roles or scopes, one of which a user needs to send data. Required with `jwt` when data push is allowed, ignored with `none` | - |
+| `CX_EDC_DEFAULT_DATA_PUSH_ROLES` | `dataPushRoles` | Roles, one of which a user needs to send data. Required with `jwt` when data push is allowed, ignored with `none` | - |
 
 ### Allowlists, Timeouts and Polling of Every Proxy
 
@@ -252,7 +253,7 @@ Every user sees both infrastructures in the Web UI; the BFF refuses the one of t
 | Writes and data push | Everyone, once the flag of the proxy is set; roles are ignored | Users who may read through the proxy and have one of its roles for the write, once its flag is set |
 | Use for | Local development, or a Web UI that only trusted users can reach | Every Web UI that users reach through a shared network |
 
-The roles add up: every request needs one of `CX_EDC_BFF_REQUIRED_ROLES`, a request to a proxy with `readRoles` one of them as well, and a write one of the proxy's roles for it on top. Roles are read from the `roles`, `realm_access.roles` and `resource_access.*.roles` claims and the `scope` of the token. In Keycloak, assign them as realm or client roles; a composite role, e.g. `edc-admin` containing `tenant-a`, saves assigning both.
+The roles add up: every request needs one of `CX_EDC_BFF_REQUIRED_ROLES`, a request to a proxy with `readRoles` one of them as well, and a write one of the proxy's roles for it on top. Roles are read from the `roles` and `realm_access.roles` claims of the token and from the roles of one client in `resource_access`: `CX_EDC_BFF_AUTH_CLIENT_ID`, by default `CX_EDC_BFF_AUTH_AUDIENCE`. Roles of other clients and the `scope` don't count, as other clients' roles are managed for other applications and users can request optional scopes themselves. In Keycloak, create them as realm roles or as client roles of that client, by default the client in the audience; a composite role, e.g. `edc-admin` containing `tenant-a`, saves assigning both.
 
 With `jwt`, the Web UI sends the token of the selected infrastructure, so configure the infrastructure with `security.type: oauth2`. Without it, every request fails with `401 MISSING_BEARER_TOKEN`. Never put OAuth2 client credentials in the browser configuration.
 
@@ -439,7 +440,7 @@ Errors are JSON with `status`, `error`, `code` and, where helpful, `details` tel
 | 401 | `MISSING_BEARER_TOKEN` | `jwt` mode, but the request has no token |
 | 401 | `JWT_EXPIRED`, `JWT_NOT_ACTIVE_YET`, `INVALID_JWT_FORMAT`, `UNSUPPORTED_JWT_HEADER`, `JWT_SIGNING_KEY_NOT_FOUND`, `INVALID_JWT_SIGNATURE` | The token is not accepted |
 | 403 | `JWT_ISSUER_MISMATCH`, `JWT_AUDIENCE_MISMATCH` | `iss` or `aud` of the token differ from `CX_EDC_BFF_AUTH_ISSUER` or `CX_EDC_BFF_AUTH_AUDIENCE` |
-| 403 | `JWT_ROLE_MISSING` | The token has none of `CX_EDC_BFF_REQUIRED_ROLES` |
+| 403 | `JWT_ROLE_MISSING` | The token has none of `CX_EDC_BFF_REQUIRED_ROLES` as a realm role or a role of `CX_EDC_BFF_AUTH_CLIENT_ID`; roles of other clients and scopes don't count |
 | 403 | `EDC_PROXY_READ_ROLE_MISSING` | The proxy has `readRoles`, and the user has none of them |
 | 403 | `EDC_MANAGEMENT_WRITES_DISABLED`, `EDC_DATA_PUSH_DISABLED` | The write is not allowed for the proxy |
 | 403 | `EDC_MANAGEMENT_WRITE_ROLE_MISSING`, `EDC_DATA_PUSH_ROLE_MISSING` | The write is allowed, but the user has none of the proxy's roles for it |
@@ -465,6 +466,7 @@ When upgrading a BFF that serves the CatenaXplorer from a Web UI version without
 3. **Use `http:` or `https:` addresses.** `CX_EDC_ALLOW_INSECURE_COUNTER_PARTY_ADDRESSES` used to let any scheme through. Now it allows only `http:` besides `https:`, for DSP and data plane addresses alike.
 4. **Check the `default` entry of `CX_EDC_PROXY_CONFIG_*`**, if you combine it with `CX_EDC_DEFAULT_*` variables. The variables that are set now override only their own fields of the entry, and blank ones are ignored. Before, setting `CX_EDC_DEFAULT_MANAGEMENT_URL` or `CX_EDC_DEFAULT_API_KEY` cleared the entry's other fields.
 5. **Check your reverse proxy**, if the BFF runs behind one other than the bundled nginx: allow request bodies of 16 MB and a read timeout above the longest data transfer, see [Data transfers](#data-transfers).
+6. **Check where your users get `CX_EDC_BFF_REQUIRED_ROLES` from**, with `jwt`. Only the `roles` and `realm_access.roles` claims and the roles of `CX_EDC_BFF_AUTH_CLIENT_ID` (by default `CX_EDC_BFF_AUTH_AUDIENCE`) count now. Before, the roles of every client and the `scope` of the token counted as well. A user who had a required role only as a scope or as a role of another client gets `403 JWT_ROLE_MISSING` after the upgrade: assign it as a realm role or as a role of that client, or set `CX_EDC_BFF_AUTH_CLIENT_ID` to the client that holds it.
 
 The BFF also refuses more than before. Callers other than the Web UI may notice:
 
@@ -506,7 +508,7 @@ The BFF starts, but warns about a configuration that can't work:
 | --- | --- |
 | `404` from `/api/catena-x/edc/...` for every request | The BFF doesn't know the proxy ID: check `catenaX.edc.proxyId` and the configured proxies. If nginx itself answers, check `CX_EDC_BFF_ENABLED` or `CX_EDC_BFF_UPSTREAM_URL`. |
 | `401` from `/api/catena-x/edc/...` | Only in `jwt` mode: the token is missing, expired or not accepted. Check the `oauth2` security of the infrastructure and `CX_EDC_BFF_AUTH_*`. |
-| `403` with a `*_ROLE_MISSING` code | Assign the role named in the error to the user, see [Authentication](#authentication). |
+| `403` with a `*_ROLE_MISSING` code | Assign the role named in the error to the user, as a realm role or a role of `CX_EDC_BFF_AUTH_CLIENT_ID`, see [Authentication](#authentication). |
 | `502 EDC_MANAGEMENT_API_UNAUTHORIZED` | The EDC refuses the BFF: check the API key of the proxy and its header (`CX_EDC_DEFAULT_API_KEY`, `CX_EDC_DEFAULT_API_KEY_HEADER`). |
 | `400 EDC_COUNTER_PARTY_ADDRESS_NOT_ALLOWED` | Add the prefix of the partner's DSP address to `CX_EDC_ALLOWED_COUNTER_PARTY_ADDRESSES`. |
 | `502 DATA_PLANE_ADDRESS_NOT_ALLOWED` | Add the origin named in the error to `CX_EDC_ALLOWED_DATA_PLANE_ADDRESSES`. |
