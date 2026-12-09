@@ -446,15 +446,17 @@ Errors are JSON with `status`, `error`, `code` and, where helpful, `details` tel
 | 403 | `EDC_MANAGEMENT_WRITES_DISABLED`, `EDC_DATA_PUSH_DISABLED` | The write is not allowed for the proxy |
 | 403 | `EDC_MANAGEMENT_WRITE_ROLE_MISSING`, `EDC_DATA_PUSH_ROLE_MISSING` | The write is allowed, but the user has none of the proxy's roles for it |
 | 404 | - | Auth mode `none`: no proxy with this ID |
-| 500 | - | The BFF can't load or parse the JWKS (`Could not fetch JWKS: …`, `Could not parse JWKS`) |
+| 404 | `ROUTE_NOT_FOUND` | No route with this path and method |
+| 413 | `REQUEST_BODY_IS_TOO_LARGE` | The request body is larger than 64 KiB, or 16 MB for `data/push` |
+| 500 | `COULD_NOT_FETCH_JWKS_<status>`, `COULD_NOT_PARSE_JWKS` | The BFF can't load or parse the JWKS |
 | 502 | `EDC_MANAGEMENT_API_UNAUTHORIZED` | The EDC answered the Management API request with 401 or 403, e.g. for a wrong API key |
 | 502 | `DATA_PLANE_ADDRESS_NOT_ALLOWED` | The data plane is not in `CX_EDC_ALLOWED_DATA_PLANE_ADDRESSES` |
 | 502 | `DATA_PLANE_REDIRECT_REFUSED` | The data plane answered with a redirect |
 | 502 | `EDC_RESPONSE_TOO_LARGE`, `DATA_PLANE_RESPONSE_TOO_LARGE` | The response of the EDC or the data plane is larger than 16 MiB |
 | 502 | `DATA_PLANE_RESPONSE_NOT_TEXT` | The data plane answered with binary data, or with text in a charset the BFF can't decode |
-| 503 | - | The proxy has no Management API URL or API key (`EDC proxy is not fully configured`) |
+| 503 | `EDC_PROXY_IS_NOT_FULLY_CONFIGURED` | The proxy has no Management API URL or API key |
 | 504 | `EDC_REQUEST_TIMEOUT` | The EDC or data plane didn't answer within `CX_EDC_REQUEST_TIMEOUT_MS` |
-| 504 | - | The contract negotiation didn't produce an EDR in time (`EDC EDR was not available before polling timed out`) |
+| 504 | `EDC_EDR_WAS_NOT_AVAILABLE_BEFORE_POLLING_TIMED_OUT` | The contract negotiation didn't produce an EDR in time |
 
 ---
 
